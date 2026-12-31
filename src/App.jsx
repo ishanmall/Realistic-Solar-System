@@ -14,6 +14,9 @@ const D = Math.PI / 180
 const TAU = Math.PI * 2
 const AU_KM = 149597870.7
 const C_KMS = 299792.458
+const C_MS = 299792458
+const G_SI = 6.67430e-11
+const M_SUN_KG = 1.98847e30
 const MU_SUN_KM = 1.32712440018e11
 const K_GAUSS = 0.01720209895
 const G_GAL = 4.30091e-6
@@ -30,8 +33,47 @@ const MW = {
   R0: 8.178,
   z0: 0.0208,
   zAmp: 0.085,
-  zPeriodMyr: 66.0,
   epicycleAmp: 0.32,
+}
+
+// Kerr Rotating Black Hole (Sagittarius A*: M = 4.3e6 M_sun)
+function computeKerrMetrics(massSolar, aStar) {
+  const a = THREE.MathUtils.clamp(aStar, 0, 0.998)
+  const Mkg = massSolar * M_SUN_KG
+  const rgM = (G_SI * Mkg) / (C_MS * C_MS) // Gravitational radius GM/c^2 (m)
+  const rgKm = rgM / 1000
+  const sqrtTerm = Math.sqrt(Math.max(1 - a * a, 0))
+  const rPlusRg = 1 + sqrtTerm             // Outer Event Horizon r_+ / r_g
+  const rMinusRg = 1 - sqrtTerm            // Inner Cauchy Horizon r_- / r_g
+  const rErgoEqRg = 2.0                    // Equatorial Ergosphere r_E / r_g
+
+  // Bardeen-Press-Teukolsky Prograde ISCO radius
+  const z1 = 1 + Math.cbrt(1 - a * a) * (Math.cbrt(1 + a) + Math.cbrt(1 - a))
+  const z2 = Math.sqrt(3 * a * a + z1 * z1)
+  const rIscoRg = 3 + z2 - Math.sqrt(Math.max((3 - z1) * (3 + z1 + 2 * z2), 0))
+
+  // Prograde Equatorial Photon Sphere radius
+  const rPhRg = 2 * (1 + Math.cos((2 / 3) * Math.acos(-a)))
+
+  // Horizon frame-dragging angular velocity: Omega_H = a*c / (2 * r_+ * r_g)
+  const omegaH = (a * C_MS) / (2 * rPlusRg * rgM) // rad/s
+  const periodMin = omegaH > 1e-9 ? (TAU / omegaH) / 60 : Infinity
+
+  // Novikov-Thorne radiative efficiency: eta = 1 - sqrt(1 - 2/(3*r_ISCO))
+  const etaPct = (1 - Math.sqrt(Math.max(1 - 2 / (3 * rIscoRg), 0))) * 100
+
+  return {
+    rgMkm: rgKm / 1e6,
+    rPlusMkm: (rPlusRg * rgKm) / 1e6,
+    rPlusRg,
+    rMinusRg,
+    rErgoEqRg,
+    rIscoRg,
+    rPhRg,
+    omegaH,
+    periodMin,
+    etaPct,
+  }
 }
 
 // [file, a(AU), e, i(deg), node(deg), argPeri(deg), M0(deg), sceneR, spin(h), tilt(deg), massEarth, radKm, albedo, greenhouseK, fallbackHex]
@@ -169,7 +211,6 @@ function milkyWayRotationCurve(rKpc) {
 const SUN_GAL = milkyWayRotationCurve(MW.R0)
 const SUN_GAL_PERIOD_MYR = TAU / SUN_GAL.omegaRadMyr
 
-// Smooth closed epicyclic + vertical harmonic orbit (zero seam/break)
 function sunInGalaxy(myr, outPos, outGalMeta = null) {
   const phase = (TAU * myr) / SUN_GAL_PERIOD_MYR
   const R = MW.R0 + MW.epicycleAmp * Math.cos(2 * phase)
@@ -507,16 +548,18 @@ void main(){
   gl_FragColor = vec4(mix(colorA, colorB, vSpec) * vBright, soft * 0.92);
 }`
 
+// Upgraded Oort Cloud Shader: Bright equatorial Hills Disk + Spherical Outer Shell with Limb Rim
 const OORT_VERT = `
-attribute float zone;
+attribute float zone; // 0 = Bright Inner Hills Disk, 1 = Outer Spherical Shell
 uniform float px;
 varying float vZone;
 varying float vFade;
 void main(){
   vZone = zone;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vFade = smoothstep(140.0, 750.0, length(cameraPosition));
-  gl_PointSize = clamp(px * (zone < 0.5 ? 1.1 : 0.85) / max(-mv.z * 0.14, 1.0), 1.0, 3.2);
+  vFade = smoothstep(180.0, 680.0, length(cameraPosition));
+  float baseSz = zone < 0.5 ? 1.45 : 1.05;
+  gl_PointSize = clamp(px * baseSz / max(-mv.z * 0.11, 1.0), 1.1, 3.8);
   gl_Position = projectionMatrix * mv;
 }`
 
@@ -527,8 +570,11 @@ void main(){
   float d = length(gl_PointCoord - 0.5);
   if(d > 0.5) discard;
   float falloff = smoothstep(0.5, 0.0, d);
-  vec3 col = mix(vec3(0.52, 0.72, 0.95), vec3(0.75, 0.86, 1.0), vZone);
-  gl_FragColor = vec4(col, falloff * (0.14 + 0.36 * vFade));
+  vec3 innerCol = vec3(0.78, 0.93, 1.00);
+  vec3 outerCol = vec3(0.56, 0.72, 0.88);
+  vec3 col = mix(innerCol, outerCol, vZone);
+  float alpha = falloff * (vZone < 0.5 ? (0.35 + 0.50 * vFade) : (0.18 + 0.44 * vFade));
+  gl_FragColor = vec4(col, alpha);
 }`
 
 const GAL_VERT = `
@@ -623,17 +669,25 @@ function kuiperBody() {
   return [a, e, inc, rand(0, TAU), Math.random()]
 }
 
+// Structured Oort Cloud: Bright Inner Hills Torus + Distinct Spherical Outer Shell
 function createOortCloud(uniforms, count) {
   const pos = [], zone = []
+  const hillsCount = Math.floor(count * 0.32)
   for (let n = 0; n < count; n++) {
-    const au = Math.pow(THREE.MathUtils.lerp(2000 ** -0.5, 100000 ** -0.5, Math.random()), -2)
-    const r = 820 + 1350 * (Math.log(au / 2000) / Math.log(50))
-    const isInnerHills = au < 18000
-    const v = new THREE.Vector3().randomDirection()
-    if (isInnerHills) v.y *= 0.26
-    v.normalize().multiplyScalar(r)
-    pos.push(v.x, v.y, v.z)
-    zone.push(isInnerHills ? 0 : 1)
+    if (n < hillsCount) {
+      // Bright flattened inner Hills disk/torus extending around the ecliptic plane
+      const r = rand(460, 1150)
+      const th = rand(0, TAU)
+      const y = gauss() * (32 + (r - 460) * 0.065)
+      pos.push(r * Math.cos(th), y, r * Math.sin(th))
+      zone.push(0)
+    } else {
+      // Spherical Outer Oort Cloud shell (concentrated toward outer shell for crisp silhouette)
+      const r = THREE.MathUtils.lerp(1050, 2050, Math.pow(Math.random(), 0.42))
+      const v = new THREE.Vector3().randomDirection().multiplyScalar(r)
+      pos.push(v.x, v.y, v.z)
+      zone.push(1)
+    }
   }
   const g = new THREE.BufferGeometry()
   attr(g, 'position', pos, 3)
@@ -722,21 +776,21 @@ export default function App() {
   const [isMobile, setIsMobile] = useState(detectMobileDevice)
   const [mobileStatsOpen, setMobileStatsOpen] = useState(false)
   const [ui, setUi] = useState({
-    view: 'solar',
+    view: 'solar', // 'solar' | 'helical' | 'galaxy' | 'blackhole'
     focus: 'Earth',
     speed: 6,
+    kerrSpin: 0.92, // Dimensionless Kerr spin parameter a* = Jc / GM^2
     paused: false,
     orbits: true,
     belts: true,
     atmos: true,
     labels: true,
   })
-  const [status, setStatus] = useState('Loading 3D planetary models…')
+  const [status, setStatus] = useState('Loading 3D models…')
   const [telemetry, setTelemetry] = useState({ clock: '', mode: 'solar', data: null })
 
   const live = useRef(ui)
   const resetReq = useRef(0)
-  const presetReq = useRef(null)
   useEffect(() => { live.current = ui }, [ui])
   const set = (patch) => setUi((u) => ({ ...u, ...patch }))
 
@@ -775,9 +829,11 @@ export default function App() {
     const solarScene = new THREE.Scene()
     const helicalScene = new THREE.Scene()
     const galaxyScene = new THREE.Scene()
+    const bhScene = new THREE.Scene()
     solarScene.environment = envRT.texture
     helicalScene.environment = envRT.texture
     galaxyScene.environment = envRT.texture
+    bhScene.environment = envRT.texture
 
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 35000)
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -785,7 +841,7 @@ export default function App() {
     controls.dampingFactor = 0.07
     controls.rotateSpeed = mobileGPU ? 0.72 : 0.9
     controls.zoomSpeed = mobileGPU ? 0.9 : 1.0
-    controls.maxDistance = 5200
+    controls.maxDistance = 5600
     controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
 
     const initW = Math.max(el.clientWidth, 1), initH = Math.max(el.clientHeight, 1)
@@ -834,11 +890,11 @@ export default function App() {
       createBelt(mobileGPU ? 12000 : 34000, mainBeltBody, '#786e63', '#c8b69c', beltU),
       createBelt(mobileGPU ? 2000 : 5500, trojanBody, '#7b6c5c', '#a8927a', beltU),
       createBelt(mobileGPU ? 9000 : 24000, kuiperBody, '#68829c', '#a8bfd4', beltU),
-      createOortCloud(oortU, mobileGPU ? 18000 : 52000)
+      createOortCloud(oortU, mobileGPU ? 22000 : 60000)
     )
     solarScene.add(beltGroup)
 
-    const solarLabels = [], helicalLabels = [], galLabels = []
+    const solarLabels = [], helicalLabels = [], galLabels = [], bhLabels = []
     const makeLabel = (parent, text, y, bucket, onClick = null) => {
       const btn = document.createElement('button')
       btn.textContent = text
@@ -879,10 +935,12 @@ export default function App() {
     const solarSun = makeSunBundle(solarScene, 4.2)
     makeLabel(solarScene, 'Sun', 5.8, solarLabels, () => set({ focus: 'Sun', view: 'solar' }))
 
+    // Load directly from public/ (matching your actual folder structure) with lowercase retry
     const loadModel = (name, radius, fallbackHex, onReady) => {
+      const base = import.meta.env.BASE_URL
       const candidates = [...new Set([
-        `${import.meta.env.BASE_URL}models/${name}.glb`,
-        `${import.meta.env.BASE_URL}models/${name.toLowerCase()}.glb`,
+        `${base}${name}.glb`,
+        `${base}${name.toLowerCase()}.glb`,
       ])]
 
       const tryLoad = (idx) => {
@@ -1000,7 +1058,7 @@ export default function App() {
       ))
     })
 
-    /* ==================== HELICAL GALACTIC MOTION SCENE (ALL 17 BODIES) ==================== */
+    /* ==================== HELICAL GALACTIC MOTION SCENE ==================== */
     const helicalSky = sky.clone()
     helicalScene.add(helicalSky)
     helicalScene.add(
@@ -1077,42 +1135,69 @@ export default function App() {
     sunTrail.frustumCulled = false
     helicalScene.add(sunTrail)
 
-    /* ==================== MILKY WAY GALAXY SCENE ==================== */
+    /* ==================== MILKY WAY & DEDICATED KERR BLACK HOLE SCENES ==================== */
     galaxyScene.add(createMilkyWay(galU, mobileGPU ? 45000 : 120000))
 
-    // Fallback core (hidden once blackhole.glb loads)
-    const sgrFallback = new THREE.Group()
-    const sgrCore = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 20), new THREE.MeshBasicMaterial({ color: 0x050208 }))
-    const sgrHalo = new THREE.Mesh(
-      new THREE.SphereGeometry(3.8, 28, 20),
-      shader(STD_VERT, CORONA_FRAG, { time: timeU }, glowOpts)
-    )
-    sgrFallback.add(sgrCore, sgrHalo)
-    galaxyScene.add(sgrFallback)
+    const bhSky = sky.clone()
+    bhScene.add(bhSky, new THREE.AmbientLight(0x404860, 0.7), new THREE.PointLight(0xffddb0, 2.5, 0, 0))
 
-    // Load Black Hole GLB at Sagittarius A* (center of Milky Way)
-    let bhMixer = null
-    loader.load(`${import.meta.env.BASE_URL}models/blackhole.glb`, (gltf) => {
-      if (disposed) return
-      const bh = gltf.scene
-      bh.updateMatrixWorld(true)
-      const box = new THREE.Box3().setFromObject(bh)
-      const size = box.getSize(new THREE.Vector3())
-      const maxDim = Math.max(size.x, size.y, size.z) || 1
-      const targetDiameter = 22
-      const s = targetDiameter / maxDim
-      bh.scale.multiplyScalar(s)
-      bh.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(s))
-      galaxyScene.add(bh)
-      sgrFallback.visible = false
+    // Helper to build a procedural fallback Kerr Black Hole if blackhole.glb needs conversion
+    const makeFallbackBH = (scale) => {
+      const g = new THREE.Group()
+      const horizon = new THREE.Mesh(new THREE.SphereGeometry(scale * 0.22, 32, 24), new THREE.MeshBasicMaterial({ color: 0x000000 }))
+      const photon = new THREE.Mesh(
+        new THREE.RingGeometry(scale * 0.23, scale * 0.29, 64),
+        new THREE.MeshBasicMaterial({ color: 0xffeed0, side: THREE.DoubleSide, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending })
+      )
+      const disk = new THREE.Mesh(
+        new THREE.RingGeometry(scale * 0.29, scale * 0.95, 64),
+        new THREE.MeshBasicMaterial({ color: 0xff8c38, side: THREE.DoubleSide, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending })
+      )
+      disk.rotation.x = Math.PI / 2 - 0.16
+      g.add(horizon, photon, disk)
+      return g
+    }
 
-      if (gltf.animations?.length) {
-        bhMixer = new THREE.AnimationMixer(bh)
-        gltf.animations.forEach((clip) => bhMixer.clipAction(clip).play())
-      }
-    }, undefined, (err) => {
-      console.warn('Could not load public/models/blackhole.glb (using fallback):', err)
-    })
+    const galBHFallback = makeFallbackBH(14)
+    const viewBHFallback = makeFallbackBH(16)
+    galaxyScene.add(galBHFallback)
+    bhScene.add(viewBHFallback)
+
+    const galBHSpin = new THREE.Group()
+    const viewBHSpin = new THREE.Group()
+    galaxyScene.add(galBHSpin)
+    bhScene.add(viewBHSpin)
+
+    let galBHMixer = null
+    let viewBHMixer = null
+
+    // Load public/blackhole.glb for BOTH the Milky Way center and the dedicated Kerr Black Hole view
+    const loadBlackHoleInto = (parent, fallbackGroup, targetDiameter, setMixer) => {
+      loader.load(`${import.meta.env.BASE_URL}blackhole.glb`, (gltf) => {
+        if (disposed) return
+        const bh = gltf.scene
+        bh.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(bh)
+        const size = box.getSize(new THREE.Vector3())
+        const maxDim = Math.max(size.x, size.y, size.z) || 1
+        const s = targetDiameter / maxDim
+        bh.scale.multiplyScalar(s)
+        bh.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(s))
+        parent.add(bh)
+        fallbackGroup.visible = false
+
+        if (gltf.animations?.length) {
+          const mixer = new THREE.AnimationMixer(bh)
+          gltf.animations.forEach((clip) => mixer.clipAction(clip).play())
+          setMixer(mixer)
+        }
+      }, undefined, (err) => {
+        console.warn('blackhole.glb load failed (ensure PBR metalrough conversion if needed):', err)
+      })
+    }
+
+    loadBlackHoleInto(galBHSpin, galBHFallback, 22, (m) => { galBHMixer = m })
+    loadBlackHoleInto(viewBHSpin, viewBHFallback, 26, (m) => { viewBHMixer = m })
 
     const sunMark = new THREE.Mesh(new THREE.SphereGeometry(1.5, 18, 18), new THREE.MeshBasicMaterial({ color: 0xffffff }))
     const sunRing = new THREE.Mesh(
@@ -1122,7 +1207,6 @@ export default function App() {
     sunRing.rotation.x = Math.PI / 2 - ECLIPTIC_GALACTIC_INCL
     sunMark.add(sunRing)
 
-    // Seamless closed LineLoop for the Solar System's Galactic Orbit
     const galTrackPts = []
     for (let k = 0; k < 360; k++) {
       galTrackPts.push(sunInGalaxy((k / 360) * SUN_GAL_PERIOD_MYR, new THREE.Vector3()))
@@ -1134,7 +1218,8 @@ export default function App() {
     galaxyScene.add(sunMark, galTrack)
 
     makeLabel(sunMark, 'Solar System (Orion Spur, 8.18 kpc)', 4.5, galLabels)
-    makeLabel(galaxyScene, 'Sagittarius A* (4.3×10⁶ M☉)', 8.5, galLabels)
+    makeLabel(galaxyScene, 'Sagittarius A* (Click to Inspect)', 8.5, galLabels, () => set({ view: 'blackhole' }))
+    makeLabel(bhScene, 'Sagittarius A* — Kerr Rotating Black Hole', 13.5, bhLabels)
 
     const resize = () => {
       const w = Math.max(el.clientWidth, 1), h = Math.max(el.clientHeight, 1)
@@ -1148,7 +1233,7 @@ export default function App() {
       camera.updateProjectionMatrix()
       const refDim = Math.min(w, h)
       beltU.px.value = dpr * refDim * 0.14
-      oortU.px.value = dpr * refDim * 0.16
+      oortU.px.value = dpr * refDim * 0.17
       galU.px.value = dpr * refDim * 0.44
     }
     const observer = new ResizeObserver(resize)
@@ -1196,10 +1281,21 @@ export default function App() {
       const dayStep = s.view === 'solar' ? rate * dt : 0
       days += dayStep
       if (s.view === 'galaxy') myr += rate * 1.4 * dt
-      if (s.view === 'galaxy' && bhMixer && !s.paused) {
-        bhMixer.update(dt * Math.max(Math.abs(rate) * 0.15, 0.4))
-      }
       if (s.view === 'helical') helicalTime += rate * 0.14 * dt
+
+      // Rotate Black Hole model & play DiskRotation animation scaled by Kerr spin a*
+      const spinFactor = 0.25 + s.kerrSpin * 1.4
+      if (!s.paused) {
+        if (s.view === 'galaxy') {
+          galBHSpin.rotation.y += dt * 0.45 * spinFactor
+          galBHFallback.rotation.y += dt * 0.45 * spinFactor
+          galBHMixer?.update(dt * Math.max(Math.abs(rate) * 0.12, 0.5) * spinFactor)
+        } else if (s.view === 'blackhole') {
+          viewBHSpin.rotation.y += dt * 0.32 * spinFactor
+          viewBHFallback.rotation.y += dt * 0.32 * spinFactor
+          viewBHMixer?.update(dt * Math.max(Math.abs(rate) * 0.12, 0.55) * spinFactor)
+        }
+      }
 
       timeU.value += dt
       beltU.days.value = days
@@ -1262,65 +1358,65 @@ export default function App() {
       if (s.view !== activeView) {
         activeView = s.view
         activeFocus = null
-        renderPass.scene = activeView === 'solar' ? solarScene : activeView === 'helical' ? helicalScene : galaxyScene
+        renderPass.scene =
+          activeView === 'solar' ? solarScene
+          : activeView === 'helical' ? helicalScene
+          : activeView === 'galaxy' ? galaxyScene
+          : bhScene
         if (activeView === 'galaxy') {
           controls.target.set(0, 0, 0)
           camera.position.set(0, 260 * portraitMul, 185 * portraitMul)
         } else if (activeView === 'helical') {
           controls.target.set(0, 0, -55)
           camera.position.set(125 * portraitMul, 68 * portraitMul, 92 * portraitMul)
+        } else if (activeView === 'blackhole') {
+          controls.target.set(0, 0, 0)
+          camera.position.set(0, 12 * portraitMul, 34 * portraitMul)
         }
       }
 
       setBucketVisible(solarLabels, s.labels && activeView === 'solar')
       setBucketVisible(helicalLabels, s.labels && activeView === 'helical')
       setBucketVisible(galLabels, s.labels && activeView === 'galaxy')
+      setBucketVisible(bhLabels, s.labels && activeView === 'blackhole')
 
       if (activeView === 'solar') {
-        if (presetReq.current) {
-          const p = presetReq.current
-          presetReq.current = null
-          activeFocus = '__preset__'
-          controls.target.set(0, 0, 0)
-          if (p === 'inner') camera.position.set(34 * portraitMul, 24 * portraitMul, 38 * portraitMul)
-          else if (p === 'outer') camera.position.set(130 * portraitMul, 95 * portraitMul, 150 * portraitMul)
-          else if (p === 'oort') camera.position.set(1250 * portraitMul, 980 * portraitMul, 1450 * portraitMul)
+        const o = objects[s.focus]
+        target.copy(o ? o.group.position : delta.set(0, 0, 0))
+        if (s.focus !== activeFocus) {
+          activeFocus = s.focus
+          const dist = (o ? o.radius * 7.2 : 68) * portraitMul
+          controls.target.copy(target)
+          camera.position.copy(target).add(delta.set(dist * 0.62, dist * 0.36, dist * 0.72))
         } else {
-          const o = objects[s.focus]
-          target.copy(o ? o.group.position : delta.set(0, 0, 0))
-          if (s.focus !== activeFocus) {
-            activeFocus = s.focus
-            const dist = (o ? o.radius * 7.2 : 68) * portraitMul
-            controls.target.copy(target)
-            camera.position.copy(target).add(delta.set(dist * 0.62, dist * 0.36, dist * 0.72))
-          } else {
-            delta.subVectors(target, controls.target)
-            camera.position.add(delta)
-            controls.target.copy(target)
-          }
+          delta.subVectors(target, controls.target)
+          camera.position.add(delta)
+          controls.target.copy(target)
+        }
 
-          if (o) {
-            sunDir.copy(target).negate().normalize()
-            const span = s.focus === 'Saturn' ? o.radius * 5.2 : o.radius * 3.2
-            shadowLight.intensity = 1.95
-            sunPointLight.intensity = 1.4
-            shadowLight.position.copy(target).addScaledVector(sunDir, span * 3.5)
-            shadowTarget.position.copy(target)
-            shadowLight.shadow.camera.left = -span
-            shadowLight.shadow.camera.right = span
-            shadowLight.shadow.camera.top = span
-            shadowLight.shadow.camera.bottom = -span
-            shadowLight.shadow.camera.near = 0.5
-            shadowLight.shadow.camera.far = span * 7.5
-            shadowLight.shadow.camera.updateProjectionMatrix()
-          } else {
-            shadowLight.intensity = 0
-            sunPointLight.intensity = 2.6
-          }
+        if (o) {
+          sunDir.copy(target).negate().normalize()
+          const span = s.focus === 'Saturn' ? o.radius * 5.2 : o.radius * 3.2
+          shadowLight.intensity = 1.95
+          sunPointLight.intensity = 1.4
+          shadowLight.position.copy(target).addScaledVector(sunDir, span * 3.5)
+          shadowTarget.position.copy(target)
+          shadowLight.shadow.camera.left = -span
+          shadowLight.shadow.camera.right = span
+          shadowLight.shadow.camera.top = span
+          shadowLight.shadow.camera.bottom = -span
+          shadowLight.shadow.camera.near = 0.5
+          shadowLight.shadow.camera.far = span * 7.5
+          shadowLight.shadow.camera.updateProjectionMatrix()
+        } else {
+          shadowLight.intensity = 0
+          sunPointLight.intensity = 2.6
         }
         sky.position.copy(camera.position)
       } else if (activeView === 'helical') {
         helicalSky.position.copy(camera.position)
+      } else if (activeView === 'blackhole') {
+        bhSky.position.copy(camera.position)
       }
 
       controls.update()
@@ -1338,6 +1434,12 @@ export default function App() {
           })
         } else if (activeView === 'helical') {
           setTelemetry({ clock: '', mode: 'helical', data: null })
+        } else if (activeView === 'blackhole') {
+          setTelemetry({
+            clock: `a* = ${s.kerrSpin.toFixed(3)}`,
+            mode: 'blackhole',
+            data: computeKerrMetrics(4.3e6, s.kerrSpin),
+          })
         } else {
           setTelemetry({
             clock: `${myr.toFixed(1)} Myr (${(myr / SUN_GAL_PERIOD_MYR).toFixed(2)} Gal. Yr)`,
@@ -1358,7 +1460,7 @@ export default function App() {
       composer.dispose()
       renderTarget.dispose()
       envRT.dispose()
-      for (const root of [solarScene, helicalScene, galaxyScene]) {
+      for (const root of [solarScene, helicalScene, galaxyScene, bhScene]) {
         root.traverse((o) => {
           o.geometry?.dispose()
           if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose())
@@ -1395,7 +1497,7 @@ export default function App() {
     }}>
       <div ref={mount} style={{ position: 'absolute', inset: 0 }} />
 
-      {/* Top Navigation Bar */}
+      {/* Top Navigation Bar (Inner / Giants / Oort removed; Black Hole view added) */}
       <div style={{
         position: 'absolute',
         top: 'calc(10px + env(safe-area-inset-top, 0px))',
@@ -1414,22 +1516,16 @@ export default function App() {
           {isMobile ? 'Helical Orbit' : 'Helical Motion (Milky Way)'}
         </button>
         <button style={btn(ui.view === 'galaxy')} onClick={() => set({ view: 'galaxy' })}>Milky Way</button>
-        {ui.view === 'solar' && (
-          <>
-            <button style={btn()} onClick={() => { presetReq.current = 'inner' }}>Inner</button>
-            <button style={btn()} onClick={() => { presetReq.current = 'outer' }}>Giants</button>
-            <button style={btn()} onClick={() => { presetReq.current = 'oort' }}>Oort</button>
-          </>
-        )}
+        <button style={btn(ui.view === 'blackhole')} onClick={() => set({ view: 'blackhole' })}>Black Hole (Sgr A*)</button>
       </div>
 
-      {/* Astrophysics Telemetry Panel (Collapsible on mobile, hidden in Helical view) */}
+      {/* Astrophysics Telemetry Panel (Hidden in Helical view) */}
       {telemetry.mode !== 'helical' && (
         <div style={{
           position: 'absolute',
           top: isMobile ? 'calc(52px + env(safe-area-inset-top, 0px))' : 'calc(10px + env(safe-area-inset-top, 0px))',
           right: 'calc(10px + env(safe-area-inset-right, 0px))',
-          width: isMobile ? (mobileStatsOpen ? 'min(260px, calc(100vw - 20px))' : 'auto') : 276,
+          width: isMobile ? (mobileStatsOpen ? 'min(266px, calc(100vw - 20px))' : 'auto') : 284,
           background: 'rgba(8,14,28,0.82)',
           border: '1px solid rgba(90,130,210,0.38)',
           borderRadius: 10,
@@ -1447,7 +1543,11 @@ export default function App() {
               cursor: isMobile ? 'pointer' : 'default',
             }}
           >
-            <span>{telemetry.mode === 'solar' ? (d?.name || 'Sun') : 'Milky Way'}</span>
+            <span>
+              {telemetry.mode === 'solar' ? (d?.name || 'Sun')
+                : telemetry.mode === 'blackhole' ? 'Kerr Black Hole (Sgr A*)'
+                : 'Milky Way'}
+            </span>
             <span style={{ fontWeight: 400, color: '#90a6cc', fontSize: 10.5 }}>
               {telemetry.clock}{isMobile ? (mobileStatsOpen ? ' ▴' : ' ▾') : ''}
             </span>
@@ -1488,6 +1588,21 @@ export default function App() {
               <span>Galactic Orbits</span><strong>{d.orbits?.toFixed(2)}</strong>
             </div>
           )}
+
+          {showTelemetryBody && telemetry.mode === 'blackhole' && d && (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 8px', color: '#d4e2fa' }}>
+              <span>Mass M</span><strong>4.30×10⁶ M☉</strong>
+              <span>Grav. Radius r_g</span><strong>{d.rgMkm?.toFixed(2)}M km</strong>
+              <span>Horizon r₊ = r_g(1+√(1-a*²))</span><strong>{d.rPlusRg?.toFixed(3)} r_g</strong>
+              <span>Cauchy Horizon r₋</span><strong>{d.rMinusRg?.toFixed(3)} r_g</strong>
+              <span>Ergosphere r_E (eq)</span><strong>{d.rErgoEqRg?.toFixed(2)} r_g</strong>
+              <span>Prograde ISCO r_ISCO</span><strong>{d.rIscoRg?.toFixed(3)} r_g</strong>
+              <span>Photon Sphere r_ph</span><strong>{d.rPhRg?.toFixed(3)} r_g</strong>
+              <span>Frame-Drag Ω_H</span><strong>{(d.omegaH * 1e3)?.toFixed(2)} mrad/s</strong>
+              <span>Horizon Spin Period</span><strong>{isFinite(d.periodMin) ? `${d.periodMin.toFixed(1)} min` : '∞'}</strong>
+              <span>Accretion Efficiency η</span><strong>{d.etaPct?.toFixed(1)}%</strong>
+            </div>
+          )}
         </div>
       )}
 
@@ -1519,15 +1634,27 @@ export default function App() {
           <button style={btn(ui.paused)} onClick={() => set({ paused: !ui.paused })}>{ui.paused ? 'Play' : 'Pause'}</button>
           <button style={btn()} onClick={() => { resetReq.current += 1 }}>Reset</button>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: isMobile ? '1 1 auto' : '0 0 auto', minWidth: isMobile ? 120 : 170 }}>
-            <span style={{ whiteSpace: 'nowrap' }}>{ui.speed.toFixed(0)}×</span>
-            <input
-              type="range" min="-200" max="200" step="1"
-              value={ui.speed}
-              onChange={(e) => set({ speed: +e.target.value })}
-              style={{ width: '100%', accentColor: '#6fa8ff' }}
-            />
-          </label>
+          {ui.view === 'blackhole' ? (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: isMobile ? '1 1 auto' : '0 0 auto', minWidth: isMobile ? 140 : 200 }}>
+              <span style={{ whiteSpace: 'nowrap' }}>Kerr Spin a* ({ui.kerrSpin.toFixed(2)})</span>
+              <input
+                type="range" min="0" max="0.998" step="0.002"
+                value={ui.kerrSpin}
+                onChange={(e) => set({ kerrSpin: +e.target.value })}
+                style={{ width: '100%', accentColor: '#ffaa55' }}
+              />
+            </label>
+          ) : (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: isMobile ? '1 1 auto' : '0 0 auto', minWidth: isMobile ? 120 : 170 }}>
+              <span style={{ whiteSpace: 'nowrap' }}>{ui.speed.toFixed(0)}×</span>
+              <input
+                type="range" min="-200" max="200" step="1"
+                value={ui.speed}
+                onChange={(e) => set({ speed: +e.target.value })}
+                style={{ width: '100%', accentColor: '#6fa8ff' }}
+              />
+            </label>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' }}>
