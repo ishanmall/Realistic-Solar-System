@@ -168,15 +168,14 @@ function milkyWayRotationCurve(rKpc) {
 
 const SUN_GAL = milkyWayRotationCurve(MW.R0)
 const SUN_GAL_PERIOD_MYR = TAU / SUN_GAL.omegaRadMyr
-const SUN_EPICYCLE_FREQ = Math.SQRT2 * SUN_GAL.omegaRadMyr
 
+// Smooth closed epicyclic + vertical harmonic orbit (zero seam/break)
 function sunInGalaxy(myr, outPos, outGalMeta = null) {
-  const R = MW.R0 + MW.epicycleAmp * Math.cos(SUN_EPICYCLE_FREQ * myr)
-  const theta = SUN_GAL.omegaRadMyr * myr - (2 * SUN_GAL.omegaRadMyr / SUN_EPICYCLE_FREQ) * (MW.epicycleAmp / MW.R0) * Math.sin(SUN_EPICYCLE_FREQ * myr)
-  const zPhase = Math.asin(MW.z0 / MW.zAmp)
-  const z = MW.zAmp * Math.sin((TAU * myr) / MW.zPeriodMyr + zPhase)
+  const phase = (TAU * myr) / SUN_GAL_PERIOD_MYR
+  const R = MW.R0 + MW.epicycleAmp * Math.cos(2 * phase)
+  const z = MW.zAmp * Math.sin(3 * phase)
   const visualR = R * 14.2
-  outPos.set(visualR * Math.cos(theta), z * 160, visualR * Math.sin(theta))
+  outPos.set(visualR * Math.cos(phase), z * 120, visualR * Math.sin(phase))
   if (outGalMeta) {
     const rc = milkyWayRotationCurve(R)
     outGalMeta.R = R
@@ -778,6 +777,7 @@ export default function App() {
     const galaxyScene = new THREE.Scene()
     solarScene.environment = envRT.texture
     helicalScene.environment = envRT.texture
+    galaxyScene.environment = envRT.texture
 
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 35000)
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -1080,12 +1080,39 @@ export default function App() {
     /* ==================== MILKY WAY GALAXY SCENE ==================== */
     galaxyScene.add(createMilkyWay(galU, mobileGPU ? 45000 : 120000))
 
+    // Fallback core (hidden once blackhole.glb loads)
+    const sgrFallback = new THREE.Group()
     const sgrCore = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 20), new THREE.MeshBasicMaterial({ color: 0x050208 }))
     const sgrHalo = new THREE.Mesh(
       new THREE.SphereGeometry(3.8, 28, 20),
       shader(STD_VERT, CORONA_FRAG, { time: timeU }, glowOpts)
     )
-    galaxyScene.add(sgrCore, sgrHalo)
+    sgrFallback.add(sgrCore, sgrHalo)
+    galaxyScene.add(sgrFallback)
+
+    // Load Black Hole GLB at Sagittarius A* (center of Milky Way)
+    let bhMixer = null
+    loader.load(`${import.meta.env.BASE_URL}models/blackhole.glb`, (gltf) => {
+      if (disposed) return
+      const bh = gltf.scene
+      bh.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(bh)
+      const size = box.getSize(new THREE.Vector3())
+      const maxDim = Math.max(size.x, size.y, size.z) || 1
+      const targetDiameter = 22
+      const s = targetDiameter / maxDim
+      bh.scale.multiplyScalar(s)
+      bh.position.sub(box.getCenter(new THREE.Vector3()).multiplyScalar(s))
+      galaxyScene.add(bh)
+      sgrFallback.visible = false
+
+      if (gltf.animations?.length) {
+        bhMixer = new THREE.AnimationMixer(bh)
+        gltf.animations.forEach((clip) => bhMixer.clipAction(clip).play())
+      }
+    }, undefined, (err) => {
+      console.warn('Could not load public/models/blackhole.glb (using fallback):', err)
+    })
 
     const sunMark = new THREE.Mesh(new THREE.SphereGeometry(1.5, 18, 18), new THREE.MeshBasicMaterial({ color: 0xffffff }))
     const sunRing = new THREE.Mesh(
@@ -1095,18 +1122,19 @@ export default function App() {
     sunRing.rotation.x = Math.PI / 2 - ECLIPTIC_GALACTIC_INCL
     sunMark.add(sunRing)
 
+    // Seamless closed LineLoop for the Solar System's Galactic Orbit
     const galTrackPts = []
-    for (let k = 0; k <= 360; k++) {
+    for (let k = 0; k < 360; k++) {
       galTrackPts.push(sunInGalaxy((k / 360) * SUN_GAL_PERIOD_MYR, new THREE.Vector3()))
     }
-    const galTrack = new THREE.Line(
+    const galTrack = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(galTrackPts),
-      new THREE.LineBasicMaterial({ color: 0xeaf2ff, transparent: true, opacity: 0.52 })
+      new THREE.LineBasicMaterial({ color: 0xeaf2ff, transparent: true, opacity: 0.55 })
     )
     galaxyScene.add(sunMark, galTrack)
 
     makeLabel(sunMark, 'Solar System (Orion Spur, 8.18 kpc)', 4.5, galLabels)
-    makeLabel(galaxyScene, 'Sagittarius A* (4.3×10⁶ M☉)', 6.5, galLabels)
+    makeLabel(galaxyScene, 'Sagittarius A* (4.3×10⁶ M☉)', 8.5, galLabels)
 
     const resize = () => {
       const w = Math.max(el.clientWidth, 1), h = Math.max(el.clientHeight, 1)
@@ -1168,6 +1196,9 @@ export default function App() {
       const dayStep = s.view === 'solar' ? rate * dt : 0
       days += dayStep
       if (s.view === 'galaxy') myr += rate * 1.4 * dt
+      if (s.view === 'galaxy' && bhMixer && !s.paused) {
+        bhMixer.update(dt * Math.max(Math.abs(rate) * 0.15, 0.4))
+      }
       if (s.view === 'helical') helicalTime += rate * 0.14 * dt
 
       timeU.value += dt
@@ -1364,7 +1395,7 @@ export default function App() {
     }}>
       <div ref={mount} style={{ position: 'absolute', inset: 0 }} />
 
-      {/* Top Navigation Bar (Single-row scrollable on mobile) */}
+      {/* Top Navigation Bar */}
       <div style={{
         position: 'absolute',
         top: 'calc(10px + env(safe-area-inset-top, 0px))',
@@ -1460,7 +1491,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom Control Bar (Mobile-optimized touch dock) */}
+      {/* Bottom Control Bar */}
       <div style={{
         position: 'absolute',
         left: 'calc(10px + env(safe-area-inset-left, 0px))',
