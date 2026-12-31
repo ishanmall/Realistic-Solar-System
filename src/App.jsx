@@ -40,12 +40,12 @@ const MW = {
 function computeKerrMetrics(massSolar, aStar) {
   const a = THREE.MathUtils.clamp(aStar, 0, 0.998)
   const Mkg = massSolar * M_SUN_KG
-  const rgM = (G_SI * Mkg) / (C_MS * C_MS) // Gravitational radius GM/c^2 (m)
+  const rgM = (G_SI * Mkg) / (C_MS * C_MS)
   const rgKm = rgM / 1000
   const sqrtTerm = Math.sqrt(Math.max(1 - a * a, 0))
-  const rPlusRg = 1 + sqrtTerm             // Outer Event Horizon r_+ / r_g
-  const rMinusRg = 1 - sqrtTerm            // Inner Cauchy Horizon r_- / r_g
-  const rErgoEqRg = 2.0                    // Equatorial Ergosphere r_E / r_g
+  const rPlusRg = 1 + sqrtTerm
+  const rMinusRg = 1 - sqrtTerm
+  const rErgoEqRg = 2.0
 
   // Bardeen-Press-Teukolsky Prograde ISCO radius
   const z1 = 1 + Math.cbrt(1 - a * a) * (Math.cbrt(1 + a) + Math.cbrt(1 - a))
@@ -56,7 +56,7 @@ function computeKerrMetrics(massSolar, aStar) {
   const rPhRg = 2 * (1 + Math.cos((2 / 3) * Math.acos(-a)))
 
   // Horizon frame-dragging angular velocity: Omega_H = a*c / (2 * r_+ * r_g)
-  const omegaH = (a * C_MS) / (2 * rPlusRg * rgM) // rad/s
+  const omegaH = (a * C_MS) / (2 * rPlusRg * rgM)
   const periodMin = omegaH > 1e-9 ? (TAU / omegaH) / 60 : Infinity
 
   // Novikov-Thorne radiative efficiency: eta = 1 - sqrt(1 - 2/(3*r_ISCO))
@@ -96,17 +96,6 @@ const BODIES = [
   ['Eris', 67.86, 0.436, 44.04, 35.95, 151.6, 190.0, 0.56, 378.9, 78.0, 0.00278, 1163, 0.96, 0, 0xd8dee8],
   ['sedna', 506.0, 0.8496, 11.93, 144.4, 311.3, 357.8, 0.46, 10.27, 0.0, 0.00017, 498, 0.32, 0, 0xb55a44],
 ]
-
-const ATMOS = {
-  Venus: [[0.92, 0.78, 0.48], [1.0, 0.62, 0.25], 1.07, 1.15],
-  Earth: [[0.30, 0.62, 1.00], [1.0, 0.42, 0.18], 1.065, 1.25],
-  Mars: [[0.85, 0.46, 0.32], [0.95, 0.55, 0.35], 1.045, 0.65],
-  Jupiter: [[0.86, 0.74, 0.58], [0.95, 0.55, 0.30], 1.045, 0.62],
-  Saturn: [[0.90, 0.82, 0.62], [0.95, 0.65, 0.34], 1.048, 0.62],
-  Uranus: [[0.58, 0.90, 0.94], [0.45, 0.75, 0.95], 1.055, 0.78],
-  Neptune: [[0.28, 0.48, 1.00], [0.35, 0.55, 1.00], 1.055, 0.90],
-  Pluto: [[0.55, 0.75, 0.96], [0.65, 0.72, 0.92], 1.045, 0.35],
-}
 
 const title = (s) => s[0].toUpperCase() + s.slice(1)
 const compressAU = (au) => 22 * Math.sqrt(Math.max(au, 0))
@@ -258,10 +247,10 @@ function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false, lo
       ctx.fillStyle = nextRand() > 0.3 ? '#3b7d45' : '#9c8a5a'
       ctx.beginPath(); ctx.ellipse(x, y, rx, ry, nextRand() * Math.PI, 0, TAU); ctx.fill()
     }
-    ctx.fillStyle = 'rgba(255,255,255,0.28)'
-    for (let i = 0; i < 65; i++) {
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'
+    for (let i = 0; i < 45; i++) {
       ctx.beginPath()
-      ctx.ellipse(nextRand() * w, nextRand() * h, (18 + nextRand() * 55) * sc, (3 + nextRand() * 9) * sc, (nextRand() - 0.5) * 0.4, 0, TAU)
+      ctx.ellipse(nextRand() * w, nextRand() * h, (18 + nextRand() * 50) * sc, (3 + nextRand() * 8) * sc, (nextRand() - 0.5) * 0.4, 0, TAU)
       ctx.fill()
     }
   } else if (key === 'jupiter' || key === 'saturn') {
@@ -314,7 +303,7 @@ function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false, lo
     new THREE.SphereGeometry(radius, segW, segH),
     new THREE.MeshStandardMaterial({
       map: tex,
-      roughness: key === 'earth' ? 0.55 : 0.78,
+      roughness: key === 'earth' ? 0.58 : 0.78,
       metalness: 0.04,
       emissive: brightBoost ? new THREE.Color(fallbackHex) : new THREE.Color(0x000000),
       emissiveIntensity: brightBoost ? 0.35 : 0.0,
@@ -367,13 +356,10 @@ float fbm(vec3 p){
 
 const STD_VERT = `
 varying vec2 vUv;
-varying vec3 vN, vP, vV, vWorldPos, vWorldN;
+varying vec3 vN, vP, vV;
 void main(){
   vUv = uv;
   vP = position;
-  vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
-  vWorldN = normalize(mat3(modelMatrix) * normal);
   vN = normalize(normalMatrix * normal);
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   vV = -mv.xyz;
@@ -440,32 +426,6 @@ void main(){
   float alpha = rim * (0.22 + 0.78 * streamers) * smoothstep(0.0, 0.42, ndv);
   vec3 col = mix(vec3(0.84, 0.91, 1.0), vec3(1.0, 1.0, 1.0), streamers * rim);
   gl_FragColor = vec4(col * 1.35, alpha * 0.68);
-}`
-
-const ATMO_FRAG = `
-uniform vec3 rayleighColor;
-uniform vec3 sunsetColor;
-uniform vec3 sunPos;
-uniform float intensity;
-varying vec3 vWorldPos, vWorldN;
-void main(){
-  vec3 N = normalize(vWorldN);
-  vec3 V = normalize(cameraPosition - vWorldPos);
-  vec3 L = normalize(sunPos - vWorldPos);
-
-  float ndv = max(dot(N, V), 0.0);
-  float ndl = dot(N, L);
-  float fresnel = pow(1.0 - ndv, 3.2);
-  float dayFactor = smoothstep(-0.22, 0.38, ndl);
-  float terminator = exp(-pow((ndl - 0.03) / 0.24, 2.0));
-  float cosTheta = dot(-V, L);
-  float g = 0.76;
-  float miePhase = (1.0 - g * g) / (4.0 * 3.14159 * pow(max(1.0 + g * g - 2.0 * g * cosTheta, 0.02), 1.5));
-  float forwardGlow = clamp(miePhase * 0.18, 0.0, 1.2) * smoothstep(-0.35, 0.15, ndl);
-
-  vec3 col = mix(rayleighColor, sunsetColor, terminator * 0.72) + sunsetColor * forwardGlow * 0.65;
-  float alpha = fresnel * (dayFactor * 0.88 + terminator * 0.32 + forwardGlow * 0.22) * intensity;
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.95));
 }`
 
 const SKY_FRAG = `
@@ -548,9 +508,8 @@ void main(){
   gl_FragColor = vec4(mix(colorA, colorB, vSpec) * vBright, soft * 0.92);
 }`
 
-// Upgraded Oort Cloud Shader: Bright equatorial Hills Disk + Spherical Outer Shell with Limb Rim
 const OORT_VERT = `
-attribute float zone; // 0 = Bright Inner Hills Disk, 1 = Outer Spherical Shell
+attribute float zone;
 uniform float px;
 varying float vZone;
 varying float vFade;
@@ -669,20 +628,17 @@ function kuiperBody() {
   return [a, e, inc, rand(0, TAU), Math.random()]
 }
 
-// Structured Oort Cloud: Bright Inner Hills Torus + Distinct Spherical Outer Shell
 function createOortCloud(uniforms, count) {
   const pos = [], zone = []
   const hillsCount = Math.floor(count * 0.32)
   for (let n = 0; n < count; n++) {
     if (n < hillsCount) {
-      // Bright flattened inner Hills disk/torus extending around the ecliptic plane
       const r = rand(460, 1150)
       const th = rand(0, TAU)
       const y = gauss() * (32 + (r - 460) * 0.065)
       pos.push(r * Math.cos(th), y, r * Math.sin(th))
       zone.push(0)
     } else {
-      // Spherical Outer Oort Cloud shell (concentrated toward outer shell for crisp silhouette)
       const r = THREE.MathUtils.lerp(1050, 2050, Math.pow(Math.random(), 0.42))
       const v = new THREE.Vector3().randomDirection().multiplyScalar(r)
       pos.push(v.x, v.y, v.z)
@@ -779,11 +735,10 @@ export default function App() {
     view: 'solar', // 'solar' | 'helical' | 'galaxy' | 'blackhole'
     focus: 'Earth',
     speed: 6,
-    kerrSpin: 0.92, // Dimensionless Kerr spin parameter a* = Jc / GM^2
+    kerrSpin: 0.92,
     paused: false,
     orbits: true,
     belts: true,
-    atmos: true,
     labels: true,
   })
   const [status, setStatus] = useState('Loading 3D models…')
@@ -865,7 +820,6 @@ export default function App() {
     const beltU = { days: { value: 0 }, px: { value: 120 } }
     const oortU = { px: { value: 120 } }
     const galU = { myr: { value: 0 }, px: { value: 360 } }
-    const sunWorldPos = new THREE.Vector3(0, 0, 0)
 
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(14000, mobileGPU ? 36 : 64, mobileGPU ? 24 : 40),
@@ -913,7 +867,6 @@ export default function App() {
     const draco = new DRACOLoader().setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/')
     const loader = new GLTFLoader().setDRACOLoader(draco)
     const objects = {}, failed = []
-    const atmoMeshes = []
     let disposed = false, pending = BODIES.length + 1
 
     const makeSunBundle = (targetParent, sunRad) => {
@@ -935,7 +888,7 @@ export default function App() {
     const solarSun = makeSunBundle(solarScene, 4.2)
     makeLabel(solarScene, 'Sun', 5.8, solarLabels, () => set({ focus: 'Sun', view: 'solar' }))
 
-    // Load directly from public/ (matching your actual folder structure) with lowercase retry
+    // Load directly from public/ with smart globe-only sizing (fixes Uranus & Saturn ring shrink)
     const loadModel = (name, radius, fallbackHex, onReady) => {
       const base = import.meta.env.BASE_URL
       const candidates = [...new Set([
@@ -948,8 +901,21 @@ export default function App() {
           if (disposed) return
           const model = gltf.scene
           model.updateMatrixWorld(true)
-          const box = new THREE.Box3()
-          model.traverse((m) => { if (m.isMesh && !/ring/i.test(m.name)) box.expandByObject(m) })
+
+          const globeBox = new THREE.Box3()
+          const fullBox = new THREE.Box3()
+          model.traverse((m) => {
+            if (!m.isMesh) return
+            const mb = new THREE.Box3().setFromObject(m)
+            fullBox.union(mb)
+            const ms = mb.getSize(new THREE.Vector3())
+            const minD = Math.min(ms.x, ms.y, ms.z)
+            const maxD = Math.max(ms.x, ms.y, ms.z) || 1
+            const isFlatRing = /ring/i.test(m.name) || (minD / maxD) < 0.35
+            if (!isFlatRing) globeBox.union(mb)
+          })
+
+          const box = globeBox.isEmpty() ? fullBox : globeBox
           const size = box.getSize(new THREE.Vector3())
           const maxDim = Math.max(size.x, size.y, size.z) || 1
           const s = (2 * radius) / maxDim
@@ -958,8 +924,10 @@ export default function App() {
 
           model.traverse((m) => {
             if (!m.isMesh) return
-            const isRing = /ring/i.test(m.name)
-            m.castShadow = true
+            const mb = new THREE.Box3().setFromObject(m)
+            const ms = mb.getSize(new THREE.Vector3())
+            const isRing = /ring/i.test(m.name) || (Math.min(ms.x, ms.y, ms.z) / (Math.max(ms.x, ms.y, ms.z) || 1)) < 0.35
+            m.castShadow = !isRing
             m.receiveShadow = true
             const mats = Array.isArray(m.material) ? m.material : [m.material]
             mats.forEach((mat) => {
@@ -971,9 +939,9 @@ export default function App() {
                 mat.roughness = 0.88
                 mat.metalness = 0.0
               } else if (mat.isMeshStandardMaterial || mat.isMeshPhysicalMaterial) {
-                mat.metalness = name === 'Earth' ? Math.min(mat.metalness, 0.12) : Math.min(mat.metalness, 0.05)
-                mat.roughness = name === 'Earth' ? Math.max(mat.roughness, 0.52) : Math.max(mat.roughness, 0.78)
-                mat.envMapIntensity = 0.32
+                mat.metalness = 0.02
+                mat.roughness = name === 'Venus' ? 0.92 : 0.82
+                mat.envMapIntensity = 0.25
               }
             })
           })
@@ -1023,22 +991,33 @@ export default function App() {
       objects[displayName] = { b, group, spinner, radius, meta: {} }
       makeLabel(group, displayName, radius + 0.85, solarLabels, () => set({ focus: displayName, view: 'solar' }))
 
-      if (ATMOS[name]) {
-        const [rCol, sCol, scaleRatio, intensity] = ATMOS[name]
-        const atmo = new THREE.Mesh(
-          new THREE.SphereGeometry(radius * scaleRatio, mobileGPU ? 32 : 48, mobileGPU ? 22 : 32),
-          shader(STD_VERT, ATMO_FRAG, {
-            rayleighColor: { value: new THREE.Color(...rCol) },
-            sunsetColor: { value: new THREE.Color(...sCol) },
-            sunPos: { value: sunWorldPos },
-            intensity: { value: intensity },
-          }, glowOpts)
-        )
-        group.add(atmo)
-        atmoMeshes.push(atmo)
-      }
+      if (name === 'Earth') {
+        const baseEarth = makeProceduralPlanet('Earth', radius, fallbackHex, false, mobileGPU)
+        spinner.add(baseEarth)
 
-      loadModel(name, radius, fallbackHex, (model) => spinner.add(model))
+        // Layer earth.glb clouds transparently over the blue-ocean/continent base globe
+        loadModel('Earth', radius * 1.015, fallbackHex, (cloudModel, loaded) => {
+          if (!loaded) return
+          cloudModel.traverse((m) => {
+            if (!m.isMesh || !m.material) return
+            const tex = m.material.map
+            m.castShadow = false
+            m.receiveShadow = true
+            m.material = new THREE.MeshStandardMaterial({
+              map: tex,
+              alphaMap: tex,
+              transparent: true,
+              opacity: 0.55,
+              roughness: 0.9,
+              metalness: 0.0,
+              depthWrite: false,
+            })
+          })
+          spinner.add(cloudModel)
+        })
+      } else {
+        loadModel(name, radius, fallbackHex, (model) => spinner.add(model))
+      }
 
       const pts = []
       const tmp = new THREE.Vector3()
@@ -1141,7 +1120,6 @@ export default function App() {
     const bhSky = sky.clone()
     bhScene.add(bhSky, new THREE.AmbientLight(0x404860, 0.7), new THREE.PointLight(0xffddb0, 2.5, 0, 0))
 
-    // Helper to build a procedural fallback Kerr Black Hole if blackhole.glb needs conversion
     const makeFallbackBH = (scale) => {
       const g = new THREE.Group()
       const horizon = new THREE.Mesh(new THREE.SphereGeometry(scale * 0.22, 32, 24), new THREE.MeshBasicMaterial({ color: 0x000000 }))
@@ -1171,7 +1149,6 @@ export default function App() {
     let galBHMixer = null
     let viewBHMixer = null
 
-    // Load public/blackhole.glb for BOTH the Milky Way center and the dedicated Kerr Black Hole view
     const loadBlackHoleInto = (parent, fallbackGroup, targetDiameter, setMixer) => {
       loader.load(`${import.meta.env.BASE_URL}blackhole.glb`, (gltf) => {
         if (disposed) return
@@ -1192,7 +1169,7 @@ export default function App() {
           setMixer(mixer)
         }
       }, undefined, (err) => {
-        console.warn('blackhole.glb load failed (ensure PBR metalrough conversion if needed):', err)
+        console.warn('blackhole.glb load failed:', err)
       })
     }
 
@@ -1283,7 +1260,6 @@ export default function App() {
       if (s.view === 'galaxy') myr += rate * 1.4 * dt
       if (s.view === 'helical') helicalTime += rate * 0.14 * dt
 
-      // Rotate Black Hole model & play DiskRotation animation scaled by Kerr spin a*
       const spinFactor = 0.25 + s.kerrSpin * 1.4
       if (!s.paused) {
         if (s.view === 'galaxy') {
@@ -1351,7 +1327,6 @@ export default function App() {
 
       orbitLines.visible = s.orbits
       beltGroup.visible = s.belts
-      atmoMeshes.forEach((m) => { m.visible = s.atmos })
 
       const portraitMul = el.clientWidth < el.clientHeight ? 1.35 : 1.0
 
@@ -1497,7 +1472,7 @@ export default function App() {
     }}>
       <div ref={mount} style={{ position: 'absolute', inset: 0 }} />
 
-      {/* Top Navigation Bar (Inner / Giants / Oort removed; Black Hole view added) */}
+      {/* Top Navigation Bar */}
       <div style={{
         position: 'absolute',
         top: 'calc(10px + env(safe-area-inset-top, 0px))',
@@ -1665,9 +1640,6 @@ export default function App() {
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
                 <input type="checkbox" checked={ui.belts} onChange={(e) => set({ belts: e.target.checked })} /> Belts
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
-                <input type="checkbox" checked={ui.atmos} onChange={(e) => set({ atmos: e.target.checked })} /> Atmos
               </label>
             </>
           )}
