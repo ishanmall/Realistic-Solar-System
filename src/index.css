@@ -1,0 +1,36 @@
+:root {
+  color-scheme: dark;
+  --hud-bg: rgba(8, 14, 28, 0.8);
+  --hud-border: rgba(90, 130, 210, 0.35);
+  --text: #e6eeff;
+  --text-muted: #9bb3db;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+
+  font: 14px/1.45 var(--sans);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+  background: #000;
+  color: var(--text);
+  overscroll-behavior: none;
+}
+
+canvas {
+  display: block;
+  touch-action: none;
+}
+
+code {
+  font-family: var(--mono);
+}
