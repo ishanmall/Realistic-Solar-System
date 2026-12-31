@@ -68,6 +68,9 @@ const ATMOS = {
 
 const title = (s) => s[0].toUpperCase() + s.slice(1)
 const compressAU = (au) => 22 * Math.sqrt(Math.max(au, 0))
+const detectMobileDevice = () =>
+  typeof window !== 'undefined' &&
+  (window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent))
 
 function solveKeplerHalley(M, e) {
   let m = ((M % TAU) + TAU) % TAU
@@ -167,13 +170,11 @@ const SUN_GAL = milkyWayRotationCurve(MW.R0)
 const SUN_GAL_PERIOD_MYR = TAU / SUN_GAL.omegaRadMyr
 const SUN_EPICYCLE_FREQ = Math.SQRT2 * SUN_GAL.omegaRadMyr
 
-// Sun's 3D Galactic orbit positioned outward in the outer Orion Spur of the Milky Way
 function sunInGalaxy(myr, outPos, outGalMeta = null) {
   const R = MW.R0 + MW.epicycleAmp * Math.cos(SUN_EPICYCLE_FREQ * myr)
   const theta = SUN_GAL.omegaRadMyr * myr - (2 * SUN_GAL.omegaRadMyr / SUN_EPICYCLE_FREQ) * (MW.epicycleAmp / MW.R0) * Math.sin(SUN_EPICYCLE_FREQ * myr)
   const zPhase = Math.asin(MW.z0 / MW.zAmp)
   const z = MW.zAmp * Math.sin((TAU * myr) / MW.zPeriodMyr + zPhase)
-  // Visual radial scale places the Solar System clearly outward in the outer spiral arms (~115 scene units)
   const visualR = R * 14.2
   outPos.set(visualR * Math.cos(theta), z * 160, visualR * Math.sin(theta))
   if (outGalMeta) {
@@ -190,8 +191,9 @@ function sunInGalaxy(myr, outPos, outGalMeta = null) {
 }
 
 /* ==================== PROCEDURAL PLANET TEXTURE FALLBACK ==================== */
-function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false) {
-  const w = 512, h = 256
+function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false, lowRes = false) {
+  const w = lowRes ? 256 : 512
+  const h = lowRes ? 128 : 256
   const canvas = document.createElement('canvas')
   canvas.width = w; canvas.height = h
   const ctx = canvas.getContext('2d')
@@ -203,6 +205,7 @@ function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false) {
 
   let seed = [...key].reduce((a, c) => a * 31 + c.charCodeAt(0), 7)
   const nextRand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 }
+  const sc = lowRes ? 0.5 : 1
 
   if (key === 'earth') {
     const g = ctx.createLinearGradient(0, 0, 0, h)
@@ -210,53 +213,53 @@ function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false) {
     g.addColorStop(0.5, '#133f7a'); g.addColorStop(0.9, '#184b8a'); g.addColorStop(1, '#eef5ff')
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h)
     for (let i = 0; i < 42; i++) {
-      const x = nextRand() * w, y = 26 + nextRand() * (h - 52)
-      const rx = 14 + nextRand() * 44, ry = 10 + nextRand() * 24
+      const x = nextRand() * w, y = (26 + nextRand() * 204) * sc
+      const rx = (14 + nextRand() * 44) * sc, ry = (10 + nextRand() * 24) * sc
       ctx.fillStyle = nextRand() > 0.3 ? '#3b7d45' : '#9c8a5a'
       ctx.beginPath(); ctx.ellipse(x, y, rx, ry, nextRand() * Math.PI, 0, TAU); ctx.fill()
     }
     ctx.fillStyle = 'rgba(255,255,255,0.28)'
     for (let i = 0; i < 65; i++) {
       ctx.beginPath()
-      ctx.ellipse(nextRand() * w, nextRand() * h, 18 + nextRand() * 55, 3 + nextRand() * 9, (nextRand() - 0.5) * 0.4, 0, TAU)
+      ctx.ellipse(nextRand() * w, nextRand() * h, (18 + nextRand() * 55) * sc, (3 + nextRand() * 9) * sc, (nextRand() - 0.5) * 0.4, 0, TAU)
       ctx.fill()
     }
   } else if (key === 'jupiter' || key === 'saturn') {
     const bands = key === 'jupiter'
       ? ['#d8c3a5', '#b57b52', '#e8dcc8', '#c68f65', '#9e5d3b', '#dfd1bc', '#b88560', '#e3d5c1']
       : ['#ead9b1', '#d6bf8d', '#f0e2be', '#c9b07e', '#e5d4a8', '#d2bc8a']
-    for (let y = 0; y < h; y += 3) {
+    for (let y = 0; y < h; y += 2) {
       ctx.fillStyle = bands[Math.floor((y / h) * bands.length * 2) % bands.length]
-      ctx.fillRect(0, y, w, 4)
+      ctx.fillRect(0, y, w, 3)
     }
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < 70; i++) {
       ctx.fillStyle = `rgba(255,245,230,${0.08 + nextRand() * 0.14})`
-      ctx.fillRect(0, nextRand() * h, w, 1 + nextRand() * 4)
+      ctx.fillRect(0, nextRand() * h, w, (1 + nextRand() * 4) * sc)
     }
     if (key === 'jupiter') {
       ctx.fillStyle = '#b94e32'
-      ctx.beginPath(); ctx.ellipse(w * 0.62, h * 0.64, 24, 13, 0, 0, TAU); ctx.fill()
-      ctx.strokeStyle = '#e5b08a'; ctx.lineWidth = 2; ctx.stroke()
+      ctx.beginPath(); ctx.ellipse(w * 0.62, h * 0.64, 24 * sc, 13 * sc, 0, 0, TAU); ctx.fill()
+      ctx.strokeStyle = '#e5b08a'; ctx.lineWidth = 2 * sc; ctx.stroke()
     }
   } else if (key === 'mars') {
     const g = ctx.createLinearGradient(0, 0, 0, h)
     g.addColorStop(0, '#f2eee8'); g.addColorStop(0.08, '#c8603c')
     g.addColorStop(0.5, '#b85130'); g.addColorStop(0.92, '#c8603c'); g.addColorStop(1, '#f2eee8')
     ctx.fillStyle = g; ctx.fillRect(0, 0, w, h)
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 70; i++) {
       ctx.fillStyle = nextRand() > 0.5 ? 'rgba(90,32,18,0.28)' : 'rgba(225,135,90,0.22)'
       ctx.beginPath()
-      ctx.ellipse(nextRand() * w, 20 + nextRand() * (h - 40), 8 + nextRand() * 34, 5 + nextRand() * 18, nextRand(), 0, TAU)
+      ctx.ellipse(nextRand() * w, (20 + nextRand() * 216) * sc, (8 + nextRand() * 34) * sc, (5 + nextRand() * 18) * sc, nextRand(), 0, TAU)
       ctx.fill()
     }
   } else if (key === 'uranus' || key === 'neptune' || key === 'venus') {
-    for (let i = 0; i < 55; i++) {
+    for (let i = 0; i < 50; i++) {
       ctx.fillStyle = `rgba(255,255,255,${0.05 + nextRand() * 0.12})`
-      ctx.fillRect(0, nextRand() * h, w, 2 + nextRand() * 8)
+      ctx.fillRect(0, nextRand() * h, w, (2 + nextRand() * 8) * sc)
     }
   } else {
-    for (let i = 0; i < 120; i++) {
-      const r = 2 + nextRand() * 12
+    for (let i = 0; i < 95; i++) {
+      const r = (2 + nextRand() * 12) * sc
       ctx.fillStyle = nextRand() > 0.5 ? 'rgba(0,0,0,0.18)' : 'rgba(255,255,255,0.14)'
       ctx.beginPath(); ctx.arc(nextRand() * w, nextRand() * h, r, 0, TAU); ctx.fill()
     }
@@ -264,9 +267,11 @@ function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false) {
 
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
+  const segW = lowRes ? 32 : 48
+  const segH = lowRes ? 22 : 32
   const group = new THREE.Group()
   const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 48, 32),
+    new THREE.SphereGeometry(radius, segW, segH),
     new THREE.MeshStandardMaterial({
       map: tex,
       roughness: key === 'earth' ? 0.55 : 0.78,
@@ -281,7 +286,7 @@ function makeProceduralPlanet(name, radius, fallbackHex, brightBoost = false) {
 
   if (key === 'saturn') {
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(radius * 1.32, radius * 2.32, 64),
+      new THREE.RingGeometry(radius * 1.32, radius * 2.32, lowRes ? 44 : 64),
       new THREE.MeshStandardMaterial({
         color: 0xdcc79c, side: THREE.DoubleSide, transparent: true, opacity: 0.78, roughness: 0.9, metalness: 0.0,
       })
@@ -312,7 +317,7 @@ float noise(vec3 x){
 }
 float fbm(vec3 p){
   float s = 0.0, a = 0.5;
-  for(int i = 0; i < 5; i++){
+  for(int i = 0; i < 4; i++){
     s += a * noise(p);
     p = p * 2.04 + vec3(13.1, 7.7, 5.3);
     a *= 0.5;
@@ -619,9 +624,9 @@ function kuiperBody() {
   return [a, e, inc, rand(0, TAU), Math.random()]
 }
 
-function createOortCloud(uniforms) {
+function createOortCloud(uniforms, count) {
   const pos = [], zone = []
-  for (let n = 0; n < 52000; n++) {
+  for (let n = 0; n < count; n++) {
     const au = Math.pow(THREE.MathUtils.lerp(2000 ** -0.5, 100000 ** -0.5, Math.random()), -2)
     const r = 820 + 1350 * (Math.log(au / 2000) / Math.log(50))
     const isInnerHills = au < 18000
@@ -639,14 +644,19 @@ function createOortCloud(uniforms) {
   return pts
 }
 
-function createMilkyWay(uniforms) {
+function createMilkyWay(uniforms, total) {
   const pos = [], col = [], kind = [], sz = []
   const barAngle = 27 * D
   const pitchTan = Math.tan(12.8 * D)
+  const bulgeEnd = Math.floor(total * 0.183)
+  const barEnd = Math.floor(total * 0.108)
+  const armEnd = Math.floor(total * 0.733)
+  const spurStart = Math.floor(total * 0.696)
+  const haloStart = Math.floor(total * 0.942)
 
-  for (let n = 0; n < 120000; n++) {
-    if (n < 22000) {
-      const isBar = n < 13000
+  for (let n = 0; n < total; n++) {
+    if (n < bulgeEnd) {
+      const isBar = n < barEnd
       const bx = isBar ? gauss() * 1.95 : gauss() * 0.95
       const bz = isBar ? gauss() * 0.62 : gauss() * 0.85
       const by = gauss() * (0.48 * Math.exp(-Math.hypot(bx, bz) / 2.6))
@@ -657,8 +667,8 @@ function createMilkyWay(uniforms) {
       col.push(1.0, 0.76 + hotCore * 0.2, 0.44 + hotCore * 0.36)
       kind.push(0)
       sz.push(1.2 + Math.random() * 1.1)
-    } else if (n < 88000) {
-      const isSpur = n > 83500
+    } else if (n < armEnd) {
+      const isSpur = n > spurStart
       const r = isSpur ? rand(10.0, 12.6) : Math.min(1.6 + Math.pow(Math.random(), 1.35) * 14.0, 16.0)
       const armIdx = n % 4
       const baseAngle = isSpur ? 0.55 : (armIdx * TAU) / 4
@@ -675,8 +685,7 @@ function createMilkyWay(uniforms) {
         kind.push(1); sz.push(1.0 + Math.random() * 1.4)
       }
     } else {
-      const isHalo = n > 113000
-      if (isHalo) {
+      if (n > haloStart) {
         const v = new THREE.Vector3().randomDirection().multiplyScalar(2.0 + Math.pow(Math.random(), 2.2) * 18.5)
         pos.push(v.x, v.y * 0.7, v.z); col.push(0.76, 0.68, 0.56); kind.push(2); sz.push(0.9 + Math.random() * 0.8)
       } else {
@@ -711,6 +720,8 @@ function createSpaceEnvMap(renderer) {
 /* ==================== MAIN COMPONENT ==================== */
 export default function App() {
   const mount = useRef(null)
+  const [isMobile, setIsMobile] = useState(detectMobileDevice)
+  const [mobileStatsOpen, setMobileStatsOpen] = useState(false)
   const [ui, setUi] = useState({
     view: 'solar',
     focus: 'Earth',
@@ -731,14 +742,30 @@ export default function App() {
   const set = (patch) => setUi((u) => ({ ...u, ...patch }))
 
   useEffect(() => {
+    const onWinResize = () => setIsMobile(window.innerWidth < 768)
+    window.addEventListener('resize', onWinResize)
+    return () => window.removeEventListener('resize', onWinResize)
+  }, [])
+
+  useEffect(() => {
     const el = mount.current
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+    const mobileGPU = detectMobileDevice()
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !mobileGPU,
+      powerPreference: 'high-performance',
+    })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobileGPU ? 1.5 : 2))
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.AgXToneMapping
     renderer.toneMappingExposure = 1.08
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.domElement.style.touchAction = 'none'
+    renderer.domElement.style.display = 'block'
+
+    const onContextLost = (e) => e.preventDefault()
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false)
 
     const labelsRenderer = new CSS2DRenderer()
     Object.assign(labelsRenderer.domElement.style, { position: 'absolute', inset: 0, pointerEvents: 'none' })
@@ -755,17 +782,25 @@ export default function App() {
     const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 35000)
     const controls = new OrbitControls(camera, renderer.domElement)
     controls.enableDamping = true
-    controls.dampingFactor = 0.06
+    controls.dampingFactor = 0.07
+    controls.rotateSpeed = mobileGPU ? 0.72 : 0.9
+    controls.zoomSpeed = mobileGPU ? 0.9 : 1.0
     controls.maxDistance = 5200
+    controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN }
 
     const initW = Math.max(el.clientWidth, 1), initH = Math.max(el.clientHeight, 1)
     const renderTarget = new THREE.WebGLRenderTarget(initW, initH, {
       type: THREE.HalfFloatType,
-      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+      samples: !mobileGPU && renderer.capabilities.isWebGL2 ? 4 : 0,
     })
     const composer = new EffectComposer(renderer, renderTarget)
     const renderPass = new RenderPass(solarScene, camera)
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.52, 0.42, 0.90)
+    const bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(mobileGPU ? Math.floor(initW / 2) : initW, mobileGPU ? Math.floor(initH / 2) : initH),
+      mobileGPU ? 0.42 : 0.52,
+      0.42,
+      0.90
+    )
     composer.addPass(renderPass)
     composer.addPass(bloomPass)
     composer.addPass(new OutputPass())
@@ -777,7 +812,7 @@ export default function App() {
     const sunWorldPos = new THREE.Vector3(0, 0, 0)
 
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(14000, 64, 40),
+      new THREE.SphereGeometry(14000, mobileGPU ? 36 : 64, mobileGPU ? 24 : 40),
       shader(STD_VERT, SKY_FRAG, {}, { side: THREE.BackSide, depthWrite: false })
     )
     solarScene.add(sky)
@@ -785,7 +820,8 @@ export default function App() {
     const sunPointLight = new THREE.PointLight(0xffffff, 2.3, 0, 0)
     const shadowLight = new THREE.DirectionalLight(0xffffff, 1.85)
     shadowLight.castShadow = true
-    shadowLight.shadow.mapSize.set(2048, 2048)
+    const shadowRes = mobileGPU ? 1024 : 2048
+    shadowLight.shadow.mapSize.set(shadowRes, shadowRes)
     shadowLight.shadow.bias = -0.0005
     shadowLight.shadow.normalBias = 0.02
     const shadowTarget = new THREE.Object3D()
@@ -795,10 +831,10 @@ export default function App() {
 
     const beltGroup = new THREE.Group()
     beltGroup.add(
-      createBelt(34000, mainBeltBody, '#786e63', '#c8b69c', beltU),
-      createBelt(5500, trojanBody, '#7b6c5c', '#a8927a', beltU),
-      createBelt(24000, kuiperBody, '#68829c', '#a8bfd4', beltU),
-      createOortCloud(oortU)
+      createBelt(mobileGPU ? 12000 : 34000, mainBeltBody, '#786e63', '#c8b69c', beltU),
+      createBelt(mobileGPU ? 2000 : 5500, trojanBody, '#7b6c5c', '#a8927a', beltU),
+      createBelt(mobileGPU ? 9000 : 24000, kuiperBody, '#68829c', '#a8bfd4', beltU),
+      createOortCloud(oortU, mobileGPU ? 18000 : 52000)
     )
     solarScene.add(beltGroup)
 
@@ -806,7 +842,9 @@ export default function App() {
     const makeLabel = (parent, text, y, bucket, onClick = null) => {
       const btn = document.createElement('button')
       btn.textContent = text
-      btn.style.cssText = 'background:rgba(8,14,28,0.58);backdrop-filter:blur(4px);border:1px solid rgba(130,170,255,0.28);border-radius:4px;padding:1px 6px;color:#dceaff;font:11px system-ui,sans-serif;cursor:pointer;pointer-events:auto;white-space:nowrap;'
+      btn.style.cssText = mobileGPU
+        ? 'background:rgba(8,14,28,0.62);border:1px solid rgba(130,170,255,0.28);border-radius:4px;padding:1px 5px;color:#dceaff;font:10px system-ui,sans-serif;cursor:pointer;pointer-events:auto;white-space:nowrap;touch-action:manipulation;'
+        : 'background:rgba(8,14,28,0.58);backdrop-filter:blur(4px);border:1px solid rgba(130,170,255,0.28);border-radius:4px;padding:1px 6px;color:#dceaff;font:11px system-ui,sans-serif;cursor:pointer;pointer-events:auto;white-space:nowrap;'
       if (onClick) btn.onclick = onClick
       else btn.style.pointerEvents = 'none'
       const obj = new CSS2DObject(btn)
@@ -824,12 +862,13 @@ export default function App() {
 
     const makeSunBundle = (targetParent, sunRad) => {
       const root = new THREE.Group()
+      const seg = mobileGPU ? 40 : 64
       const coreMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(sunRad, 64, 48),
+        new THREE.SphereGeometry(sunRad, seg, Math.floor(seg * 0.75)),
         shader(STD_VERT, SUN_FRAG, { map: { value: null }, hasMap: { value: 0 }, time: timeU })
       )
       const coronaMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(sunRad * 1.48, 48, 32),
+        new THREE.SphereGeometry(sunRad * 1.48, 32, 24),
         shader(STD_VERT, CORONA_FRAG, { time: timeU }, { ...glowOpts, side: THREE.FrontSide })
       )
       root.add(coreMesh, coronaMesh)
@@ -891,7 +930,7 @@ export default function App() {
           }
           failed.push(name)
           pending--
-          const fallback = makeProceduralPlanet(name, radius, fallbackHex)
+          const fallback = makeProceduralPlanet(name, radius, fallbackHex, false, mobileGPU)
           onReady(fallback, false)
           if (pending === 0) setStatus('')
         })
@@ -929,7 +968,7 @@ export default function App() {
       if (ATMOS[name]) {
         const [rCol, sCol, scaleRatio, intensity] = ATMOS[name]
         const atmo = new THREE.Mesh(
-          new THREE.SphereGeometry(radius * scaleRatio, 48, 32),
+          new THREE.SphereGeometry(radius * scaleRatio, mobileGPU ? 32 : 48, mobileGPU ? 22 : 32),
           shader(STD_VERT, ATMO_FRAG, {
             rayleighColor: { value: new THREE.Color(...rCol) },
             sunsetColor: { value: new THREE.Color(...sCol) },
@@ -947,7 +986,8 @@ export default function App() {
       const tmp = new THREE.Vector3()
       const dummy = [...b]
       dummy[6] = 0
-      for (let k = 0; k <= 360; k++) {
+      const stepDeg = mobileGPU ? 2 : 1
+      for (let k = 0; k <= 360; k += stepDeg) {
         const E = k * D
         const M = E - e * Math.sin(E)
         const fakeDays = M / (K_GAUSS / Math.pow(b[1], 1.5))
@@ -971,12 +1011,12 @@ export default function App() {
     const helicalSun = makeSunBundle(helicalScene, 3.2)
     makeLabel(helicalSun.root, 'Sun', 4.6, helicalLabels)
 
-    const galPlaneGrid = new THREE.GridHelper(380, 26, 0x3b5899, 0x1a2848)
+    const galPlaneGrid = new THREE.GridHelper(380, 22, 0x3b5899, 0x1a2848)
     galPlaneGrid.material.transparent = true
     galPlaneGrid.material.opacity = 0.24
     helicalScene.add(galPlaneGrid)
 
-    const starCount = 4500
+    const starCount = mobileGPU ? 1800 : 4500
     const starPos = new Float32Array(starCount * 3)
     const starCol = new Float32Array(starCount * 3)
     for (let i = 0; i < starCount; i++) {
@@ -991,15 +1031,16 @@ export default function App() {
     streamGeom.setAttribute('color', new THREE.BufferAttribute(starCol, 3))
     helicalScene.add(new THREE.Points(
       streamGeom,
-      new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: true, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+      new THREE.PointsMaterial({ size: mobileGPU ? 1.8 : 1.5, sizeAttenuation: true, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
     ))
 
-    const TRAIL_LEN = 260
+    const TRAIL_LEN = mobileGPU ? 140 : 260
+    const trailDt = mobileGPU ? 0.058 : 0.032
+    const trailZStep = mobileGPU ? 1.65 : 0.9
     const helicalBodies = BODIES.map((b, idx) => {
       const [name, , , , , , , radius, , , , , , , hex] = b
-      // Clearly visible 3D spheres for every planet & dwarf planet
       const hRad = Math.max(radius * 1.05, 1.05)
-      const mesh = makeProceduralPlanet(name, hRad, hex, true)
+      const mesh = makeProceduralPlanet(name, hRad, hex, true, mobileGPU)
       helicalScene.add(mesh)
       makeLabel(mesh, title(name), hRad + 1.2, helicalLabels)
 
@@ -1037,16 +1078,16 @@ export default function App() {
     helicalScene.add(sunTrail)
 
     /* ==================== MILKY WAY GALAXY SCENE ==================== */
-    galaxyScene.add(createMilkyWay(galU))
+    galaxyScene.add(createMilkyWay(galU, mobileGPU ? 45000 : 120000))
 
-    const sgrCore = new THREE.Mesh(new THREE.SphereGeometry(0.9, 24, 24), new THREE.MeshBasicMaterial({ color: 0x050208 }))
+    const sgrCore = new THREE.Mesh(new THREE.SphereGeometry(0.9, 20, 20), new THREE.MeshBasicMaterial({ color: 0x050208 }))
     const sgrHalo = new THREE.Mesh(
-      new THREE.SphereGeometry(3.8, 32, 24),
+      new THREE.SphereGeometry(3.8, 28, 20),
       shader(STD_VERT, CORONA_FRAG, { time: timeU }, glowOpts)
     )
     galaxyScene.add(sgrCore, sgrHalo)
 
-    const sunMark = new THREE.Mesh(new THREE.SphereGeometry(1.5, 20, 20), new THREE.MeshBasicMaterial({ color: 0xffffff }))
+    const sunMark = new THREE.Mesh(new THREE.SphereGeometry(1.5, 18, 18), new THREE.MeshBasicMaterial({ color: 0xffffff }))
     const sunRing = new THREE.Mesh(
       new THREE.RingGeometry(2.6, 3.3, 32),
       new THREE.MeshBasicMaterial({ color: 0x6cb4ff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
@@ -1055,8 +1096,8 @@ export default function App() {
     sunMark.add(sunRing)
 
     const galTrackPts = []
-    for (let k = 0; k <= 720; k++) {
-      galTrackPts.push(sunInGalaxy((k / 720) * SUN_GAL_PERIOD_MYR, new THREE.Vector3()))
+    for (let k = 0; k <= 360; k++) {
+      galTrackPts.push(sunInGalaxy((k / 360) * SUN_GAL_PERIOD_MYR, new THREE.Vector3()))
     }
     const galTrack = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints(galTrackPts),
@@ -1073,12 +1114,14 @@ export default function App() {
       renderer.setSize(w, h)
       labelsRenderer.setSize(w, h)
       composer.setSize(w, h)
-      bloomPass.setSize(w, h)
+      bloomPass.setSize(mobileGPU ? Math.floor(w / 2) : w, mobileGPU ? Math.floor(h / 2) : h)
       camera.aspect = w / h
+      camera.fov = w < h ? 58 : 48
       camera.updateProjectionMatrix()
-      beltU.px.value = dpr * h * 0.14
-      oortU.px.value = dpr * h * 0.16
-      galU.px.value = dpr * h * 0.42
+      const refDim = Math.min(w, h)
+      beltU.px.value = dpr * refDim * 0.14
+      oortU.px.value = dpr * refDim * 0.16
+      galU.px.value = dpr * refDim * 0.44
     }
     const observer = new ResizeObserver(resize)
     observer.observe(el)
@@ -1152,10 +1195,10 @@ export default function App() {
         const sunBob = Math.sin(helicalTime * 0.25) * 2.2
         helicalSun.root.position.set(0, sunBob, 0)
         for (let k = 0; k < TRAIL_LEN; k++) {
-          const backT = helicalTime - k * 0.032
+          const backT = helicalTime - k * trailDt
           sunTrailPos[k * 3] = 0
           sunTrailPos[k * 3 + 1] = Math.sin(backT * 0.25) * 2.2
-          sunTrailPos[k * 3 + 2] = -k * 0.9
+          sunTrailPos[k * 3 + 2] = -k * trailZStep
         }
         sunTrailG.attributes.position.needsUpdate = true
 
@@ -1163,11 +1206,11 @@ export default function App() {
           const angVel = 3.2 / Math.pow(hb.b[1], 0.52)
           const phase0 = idx * 1.25
           for (let k = 0; k < TRAIL_LEN; k++) {
-            const tSample = helicalTime - k * 0.032
+            const tSample = helicalTime - k * trailDt
             const ang = phase0 + tSample * angVel
             hVec.set(Math.cos(ang) * hb.orbitR, 0, Math.sin(ang) * hb.orbitR).applyQuaternion(tiltQuat)
             const yBob = Math.sin(tSample * 0.25) * 2.2
-            const zWake = -k * 0.9
+            const zWake = -k * trailZStep
             hb.positions[k * 3] = hVec.x
             hb.positions[k * 3 + 1] = hVec.y + yBob
             hb.positions[k * 3 + 2] = hVec.z + zWake
@@ -1183,16 +1226,18 @@ export default function App() {
       beltGroup.visible = s.belts
       atmoMeshes.forEach((m) => { m.visible = s.atmos })
 
+      const portraitMul = el.clientWidth < el.clientHeight ? 1.35 : 1.0
+
       if (s.view !== activeView) {
         activeView = s.view
         activeFocus = null
         renderPass.scene = activeView === 'solar' ? solarScene : activeView === 'helical' ? helicalScene : galaxyScene
         if (activeView === 'galaxy') {
           controls.target.set(0, 0, 0)
-          camera.position.set(0, 260, 185)
+          camera.position.set(0, 260 * portraitMul, 185 * portraitMul)
         } else if (activeView === 'helical') {
           controls.target.set(0, 0, -55)
-          camera.position.set(125, 68, 92)
+          camera.position.set(125 * portraitMul, 68 * portraitMul, 92 * portraitMul)
         }
       }
 
@@ -1206,15 +1251,15 @@ export default function App() {
           presetReq.current = null
           activeFocus = '__preset__'
           controls.target.set(0, 0, 0)
-          if (p === 'inner') camera.position.set(34, 24, 38)
-          else if (p === 'outer') camera.position.set(130, 95, 150)
-          else if (p === 'oort') camera.position.set(1250, 980, 1450)
+          if (p === 'inner') camera.position.set(34 * portraitMul, 24 * portraitMul, 38 * portraitMul)
+          else if (p === 'outer') camera.position.set(130 * portraitMul, 95 * portraitMul, 150 * portraitMul)
+          else if (p === 'oort') camera.position.set(1250 * portraitMul, 980 * portraitMul, 1450 * portraitMul)
         } else {
           const o = objects[s.focus]
           target.copy(o ? o.group.position : delta.set(0, 0, 0))
           if (s.focus !== activeFocus) {
             activeFocus = s.focus
-            const dist = o ? o.radius * 7.2 : 68
+            const dist = (o ? o.radius * 7.2 : 68) * portraitMul
             controls.target.copy(target)
             camera.position.copy(target).add(delta.set(dist * 0.62, dist * 0.36, dist * 0.72))
           } else {
@@ -1264,7 +1309,7 @@ export default function App() {
           setTelemetry({ clock: '', mode: 'helical', data: null })
         } else {
           setTelemetry({
-            clock: `${myr.toFixed(1)} Myr (${(myr / SUN_GAL_PERIOD_MYR).toFixed(2)} Galactic Years)`,
+            clock: `${myr.toFixed(1)} Myr (${(myr / SUN_GAL_PERIOD_MYR).toFixed(2)} Gal. Yr)`,
             mode: 'galaxy',
             data: { ...galMeta },
           })
@@ -1275,6 +1320,7 @@ export default function App() {
     return () => {
       disposed = true
       observer.disconnect()
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost)
       renderer.setAnimationLoop(null)
       controls.dispose()
       draco.dispose()
@@ -1294,126 +1340,184 @@ export default function App() {
   }, [])
 
   const btn = (active = false) => ({
-    background: active ? 'linear-gradient(135deg,#2554b8,#1a3a82)' : 'rgba(13,20,38,0.86)',
+    background: active ? 'linear-gradient(135deg,#2554b8,#1a3a82)' : 'rgba(13,20,38,0.88)',
     color: '#eaf2ff',
     border: `1px solid ${active ? '#6fa8ff' : '#334770'}`,
-    borderRadius: 7,
-    padding: '6px 11px',
-    fontSize: 12,
+    borderRadius: 8,
+    padding: isMobile ? '7px 10px' : '6px 11px',
+    fontSize: isMobile ? 11.5 : 12,
     cursor: 'pointer',
     backdropFilter: 'blur(8px)',
+    whiteSpace: 'nowrap',
+    flexShrink: 0,
+    touchAction: 'manipulation',
   })
 
   const d = telemetry.data
+  const showTelemetryBody = !isMobile || mobileStatsOpen
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: '#000', color: '#e6eeff', fontFamily: 'system-ui,-apple-system,sans-serif', overflow: 'hidden' }}>
+    <div style={{
+      position: 'fixed', inset: 0, width: '100%', height: '100dvh',
+      background: '#000', color: '#e6eeff',
+      fontFamily: 'system-ui,-apple-system,sans-serif', overflow: 'hidden', userSelect: 'none',
+    }}>
       <div ref={mount} style={{ position: 'absolute', inset: 0 }} />
 
-      {/* Top Left: View Switcher & Quick Presets */}
-      <div style={{ position: 'absolute', top: 12, left: 12, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', maxWidth: '72vw' }}>
+      {/* Top Navigation Bar (Single-row scrollable on mobile) */}
+      <div style={{
+        position: 'absolute',
+        top: 'calc(10px + env(safe-area-inset-top, 0px))',
+        left: 'calc(10px + env(safe-area-inset-left, 0px))',
+        right: isMobile ? 'calc(10px + env(safe-area-inset-right, 0px))' : '302px',
+        display: 'flex',
+        flexWrap: isMobile ? 'nowrap' : 'wrap',
+        overflowX: isMobile ? 'auto' : 'visible',
+        WebkitOverflowScrolling: 'touch',
+        scrollbarWidth: 'none',
+        gap: 6,
+        alignItems: 'center',
+      }}>
         <button style={btn(ui.view === 'solar')} onClick={() => set({ view: 'solar' })}>Solar System</button>
-        <button style={btn(ui.view === 'helical')} onClick={() => set({ view: 'helical' })}>Helical Motion (Milky Way)</button>
-        <button style={btn(ui.view === 'galaxy')} onClick={() => set({ view: 'galaxy' })}>Milky Way Galaxy</button>
+        <button style={btn(ui.view === 'helical')} onClick={() => set({ view: 'helical' })}>
+          {isMobile ? 'Helical Orbit' : 'Helical Motion (Milky Way)'}
+        </button>
+        <button style={btn(ui.view === 'galaxy')} onClick={() => set({ view: 'galaxy' })}>Milky Way</button>
         {ui.view === 'solar' && (
           <>
             <button style={btn()} onClick={() => { presetReq.current = 'inner' }}>Inner</button>
             <button style={btn()} onClick={() => { presetReq.current = 'outer' }}>Giants</button>
-            <button style={btn()} onClick={() => { presetReq.current = 'oort' }}>Oort Cloud</button>
+            <button style={btn()} onClick={() => { presetReq.current = 'oort' }}>Oort</button>
           </>
         )}
       </div>
 
-      {/* Top Right: Live Astrophysics Telemetry Panel (Hidden in Helical view) */}
+      {/* Astrophysics Telemetry Panel (Collapsible on mobile, hidden in Helical view) */}
       {telemetry.mode !== 'helical' && (
         <div style={{
-          position: 'absolute', top: 12, right: 12, width: 278, maxWidth: '44vw',
-          background: 'rgba(8,14,28,0.80)', border: '1px solid rgba(90,130,210,0.38)',
-          borderRadius: 10, padding: '10px 12px', backdropFilter: 'blur(10px)', fontSize: 12, lineHeight: 1.55,
+          position: 'absolute',
+          top: isMobile ? 'calc(52px + env(safe-area-inset-top, 0px))' : 'calc(10px + env(safe-area-inset-top, 0px))',
+          right: 'calc(10px + env(safe-area-inset-right, 0px))',
+          width: isMobile ? (mobileStatsOpen ? 'min(260px, calc(100vw - 20px))' : 'auto') : 276,
+          background: 'rgba(8,14,28,0.82)',
+          border: '1px solid rgba(90,130,210,0.38)',
+          borderRadius: 10,
+          padding: isMobile ? '7px 10px' : '10px 12px',
+          backdropFilter: 'blur(10px)',
+          fontSize: isMobile ? 11 : 12,
+          lineHeight: 1.5,
         }}>
-          <div style={{ fontWeight: 700, color: '#9cc4ff', marginBottom: 4, display: 'flex', justifyContent: 'space-between' }}>
-            <span>{telemetry.mode === 'solar' ? (d?.name || 'Sun') : 'Milky Way Potential'}</span>
-            <span style={{ fontWeight: 400, color: '#90a6cc', fontSize: 11 }}>{telemetry.clock}</span>
+          <div
+            onClick={() => isMobile && setMobileStatsOpen((o) => !o)}
+            style={{
+              fontWeight: 700, color: '#9cc4ff',
+              marginBottom: showTelemetryBody ? 4 : 0,
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10,
+              cursor: isMobile ? 'pointer' : 'default',
+            }}
+          >
+            <span>{telemetry.mode === 'solar' ? (d?.name || 'Sun') : 'Milky Way'}</span>
+            <span style={{ fontWeight: 400, color: '#90a6cc', fontSize: 10.5 }}>
+              {telemetry.clock}{isMobile ? (mobileStatsOpen ? ' ▴' : ' ▾') : ''}
+            </span>
           </div>
 
-          {telemetry.mode === 'solar' && d && !d.isSun && (
+          {showTelemetryBody && telemetry.mode === 'solar' && d && !d.isSun && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 8px', color: '#d4e2fa' }}>
-              <span>Heliocentric Distance r</span><strong>{d.rAU?.toFixed(4)} AU</strong>
-              <span>Vis-Viva Orbital Speed v</span><strong>{d.vKms?.toFixed(2)} km/s</strong>
+              <span>Distance r</span><strong>{d.rAU?.toFixed(4)} AU</strong>
+              <span>Orbital Speed v</span><strong>{d.vKms?.toFixed(2)} km/s</strong>
               <span>True Anomaly ν</span><strong>{d.nuDeg?.toFixed(1)}°</strong>
               <span>Orbital Period T</span><strong>{d.periodYr?.toFixed(2)} yr</strong>
               <span>Specific Energy ε</span><strong>{d.specEnergyMJ?.toFixed(1)} MJ/kg</strong>
               <span>GR Precession Δϖ</span><strong>{d.grArcsecCentury?.toFixed(2)}″/cy</strong>
-              <span>Hill Sphere Radius r_H</span><strong>{(d.hillKm / 1e6)?.toFixed(2)}M km</strong>
-              <span>Solar Irradiance S(r)</span><strong>{d.flux?.toFixed(1)} W/m²</strong>
-              <span>Equilibrium Temp T_eq</span><strong>{d.tempK?.toFixed(0)} K</strong>
-              <span>Relativistic Dilation</span><strong>{d.dilationPpb?.toFixed(2)} ppb</strong>
+              <span>Hill Sphere r_H</span><strong>{(d.hillKm / 1e6)?.toFixed(2)}M km</strong>
+              <span>Irradiance S(r)</span><strong>{d.flux?.toFixed(1)} W/m²</strong>
+              <span>Eq. Temp T_eq</span><strong>{d.tempK?.toFixed(0)} K</strong>
+              <span>Time Dilation</span><strong>{d.dilationPpb?.toFixed(2)} ppb</strong>
             </div>
           )}
 
-          {telemetry.mode === 'solar' && d?.isSun && (
+          {showTelemetryBody && telemetry.mode === 'solar' && d?.isSun && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 8px', color: '#d4e2fa' }}>
               <span>Mass M☉</span><strong>1.9885×10³⁰ kg</strong>
-              <span>Photosphere Temp</span><strong>5,778 K (White)</strong>
+              <span>Photosphere</span><strong>5,778 K (White)</strong>
               <span>Schwarzschild r_s</span><strong>2.953 km</strong>
               <span>Galactic Speed v☉</span><strong>{SUN_GAL.vTotal.toFixed(1)} km/s</strong>
               <span>Galactic Year</span><strong>{SUN_GAL_PERIOD_MYR.toFixed(1)} Myr</strong>
             </div>
           )}
 
-          {telemetry.mode === 'galaxy' && d && (
+          {showTelemetryBody && telemetry.mode === 'galaxy' && d && (
             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '2px 8px', color: '#d4e2fa' }}>
               <span>Galactocentric R</span><strong>{d.R?.toFixed(2)} kpc</strong>
               <span>Midplane Height z</span><strong>{d.zPc?.toFixed(1)} pc</strong>
-              <span>Total Rotation v_c(R)</span><strong>{d.vTotal?.toFixed(1)} km/s</strong>
-              <span>Disk Component v_d</span><strong>{d.vDisk?.toFixed(1)} km/s</strong>
-              <span>NFW Dark Halo v_h</span><strong>{d.vHalo?.toFixed(1)} km/s</strong>
+              <span>Rotation v_c(R)</span><strong>{d.vTotal?.toFixed(1)} km/s</strong>
+              <span>Disk v_d</span><strong>{d.vDisk?.toFixed(1)} km/s</strong>
+              <span>NFW Halo v_h</span><strong>{d.vHalo?.toFixed(1)} km/s</strong>
               <span>Galactic Orbits</span><strong>{d.orbits?.toFixed(2)}</strong>
             </div>
           )}
         </div>
       )}
 
-      {/* Bottom Control Bar */}
+      {/* Bottom Control Bar (Mobile-optimized touch dock) */}
       <div style={{
-        position: 'absolute', left: 12, right: 12, bottom: 12,
-        display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center',
-        background: 'rgba(8,14,28,0.78)', border: '1px solid rgba(90,130,210,0.32)',
-        borderRadius: 10, padding: '8px 12px', backdropFilter: 'blur(10px)', fontSize: 12,
+        position: 'absolute',
+        left: 'calc(10px + env(safe-area-inset-left, 0px))',
+        right: 'calc(10px + env(safe-area-inset-right, 0px))',
+        bottom: 'calc(10px + env(safe-area-inset-bottom, 0px))',
+        display: 'flex',
+        flexDirection: isMobile ? 'column' : 'row',
+        flexWrap: isMobile ? 'nowrap' : 'wrap',
+        gap: isMobile ? 6 : 8,
+        alignItems: isMobile ? 'stretch' : 'center',
+        background: 'rgba(8,14,28,0.82)',
+        border: '1px solid rgba(90,130,210,0.34)',
+        borderRadius: 12,
+        padding: isMobile ? '8px 10px' : '8px 12px',
+        backdropFilter: 'blur(10px)',
+        fontSize: isMobile ? 11.5 : 12,
       }}>
-        {ui.view === 'solar' && (
-          <select style={btn()} value={ui.focus} aria-label="Follow body" onChange={(e) => set({ focus: e.target.value, view: 'solar' })}>
-            {['Sun', ...BODIES.map((b) => title(b[0]))].map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: isMobile ? 'nowrap' : 'wrap', overflowX: isMobile ? 'auto' : 'visible', scrollbarWidth: 'none' }}>
+          {ui.view === 'solar' && (
+            <select style={btn()} value={ui.focus} aria-label="Follow body" onChange={(e) => set({ focus: e.target.value, view: 'solar' })}>
+              {['Sun', ...BODIES.map((b) => title(b[0]))].map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          )}
 
-        <button style={btn(ui.paused)} onClick={() => set({ paused: !ui.paused })}>{ui.paused ? 'Play' : 'Pause'}</button>
-        <button style={btn()} onClick={() => { resetReq.current += 1 }}>Reset Epoch</button>
+          <button style={btn(ui.paused)} onClick={() => set({ paused: !ui.paused })}>{ui.paused ? 'Play' : 'Pause'}</button>
+          <button style={btn()} onClick={() => { resetReq.current += 1 }}>Reset</button>
 
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span>Speed ({ui.speed.toFixed(1)})</span>
-          <input type="range" min="-200" max="200" step="0.5" value={ui.speed} onChange={(e) => set({ speed: +e.target.value })} />
-        </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: isMobile ? '1 1 auto' : '0 0 auto', minWidth: isMobile ? 120 : 170 }}>
+            <span style={{ whiteSpace: 'nowrap' }}>{ui.speed.toFixed(0)}×</span>
+            <input
+              type="range" min="-200" max="200" step="1"
+              value={ui.speed}
+              onChange={(e) => set({ speed: +e.target.value })}
+              style={{ width: '100%', accentColor: '#6fa8ff' }}
+            />
+          </label>
+        </div>
 
-        {ui.view === 'solar' && (
-          <>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={ui.orbits} onChange={(e) => set({ orbits: e.target.checked })} /> Orbits
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={ui.belts} onChange={(e) => set({ belts: e.target.checked })} /> Belts & Oort
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={ui.atmos} onChange={(e) => set({ atmos: e.target.checked })} /> Atmospheres
-            </label>
-          </>
-        )}
-
-        <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-          <input type="checkbox" checked={ui.labels} onChange={(e) => set({ labels: e.target.checked })} /> Labels
-        </label>
-
-        {status && <span style={{ color: '#9cc4ff', marginLeft: 'auto', fontSize: 11 }}>{status}</span>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'nowrap', overflowX: 'auto', scrollbarWidth: 'none' }}>
+          {ui.view === 'solar' && (
+            <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={ui.orbits} onChange={(e) => set({ orbits: e.target.checked })} /> Orbits
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={ui.belts} onChange={(e) => set({ belts: e.target.checked })} /> Belts
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+                <input type="checkbox" checked={ui.atmos} onChange={(e) => set({ atmos: e.target.checked })} /> Atmos
+              </label>
+            </>
+          )}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+            <input type="checkbox" checked={ui.labels} onChange={(e) => set({ labels: e.target.checked })} /> Labels
+          </label>
+          {status && <span style={{ color: '#9cc4ff', marginLeft: 'auto', fontSize: 11, whiteSpace: 'nowrap' }}>{status}</span>}
+        </div>
       </div>
     </div>
   )
